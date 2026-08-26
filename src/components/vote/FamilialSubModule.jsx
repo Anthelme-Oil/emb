@@ -234,7 +234,7 @@ export default function FamilialSubModule({ selectedCountry, onSelectContributio
                 required 
               />
               <button type="submit" className="w-full py-3 bg-[#02367B] text-white font-bold rounded-xl text-xs">
-                Enregistrer dans IndexedDB
+                Enregistrer
               </button>
             </form>
           </div>
