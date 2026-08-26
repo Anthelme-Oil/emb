@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import ReactCountryFlag from 'react-country-flag';
 import HeaderBar from '../components/HeaderBar';
+import ADCSubModule from '../components/vote/ADCSubModule';
+import FamilialSubModule from '../components/vote/FamilialSubModule';
+import SOSSubModule from '../components/vote/SOSSubModule';
 import { 
   CONTINENTS, 
   COUNTRIES, 
@@ -10,35 +13,27 @@ import {
 } from '../services/mockData';
 import { dbService } from '../services/dbService';
 import { 
-  Globe, 
-  Search, 
   ChevronRight, 
   CheckCircle2, 
   CreditCard, 
   Smartphone, 
   Lock, 
-  ArrowRight,
-  Upload
+  Info
 } from 'lucide-react';
 
 export default function FlowManager({ initialService, initialData, onComplete, onCancel }) {
   const [step, setStep] = useState(initialData ? 'details' : 'continent');
 
   // Géographie
-  const [selectedContinent, setSelectedContinent] = useState(
-    initialData ? CONTINENTS.find(c => c.name === initialData.continent) : CONTINENTS[0]
-  );
-  const [selectedCountry, setSelectedCountry] = useState(
-    initialData ? { name: initialData.country, code: initialData.countryCode || 'TG', id: initialData.countryCode || 'TG' } : COUNTRIES['AF'][0]
-  );
-  const [selectedRegion, setSelectedRegion] = useState(initialData ? { name: initialData.region } : null);
-  const [selectedPrefecture, setSelectedPrefecture] = useState(initialData ? { name: initialData.prefecture } : null);
-  const [selectedCommune, setSelectedCommune] = useState(initialData?.commune || '');
+  const [selectedContinent, setSelectedContinent] = useState(CONTINENTS[0]);
+  const [selectedCountry, setSelectedCountry] = useState(COUNTRIES['AF'][0]);
+  const [selectedRegion, setSelectedRegion] = useState(null);
+  const [selectedPrefecture, setSelectedPrefecture] = useState(null);
+  const [selectedCommune, setSelectedCommune] = useState('');
 
-  // Métier / Choix de service
-  const [subType, setSubType] = useState(initialService?.subTypes?.[0]?.id || '');
-  const [serviceDetails, setServiceDetails] = useState({});
-  const [amount, setAmount] = useState('1000');
+  // Service Vote - Sélection du volet : 'adc' | 'familial' | 'sos'
+  const [voteVolet, setVoteVolet] = useState('adc');
+  const [selectedVoteItem, setSelectedVoteItem] = useState(null);
 
   // Paiement
   const [paymentMethod, setPaymentMethod] = useState('mobile_money');
@@ -58,37 +53,35 @@ export default function FlowManager({ initialService, initialData, onComplete, o
     }
   };
 
-  const calculatePubAmount = (days) => {
-    const ratePerDay = 2000;
-    const d = parseInt(days, 10) || 1;
-    setAmount((d * ratePerDay).toString());
+  const handleVoteSelection = (voteData) => {
+    setSelectedVoteItem(voteData);
+    setStep('payment');
   };
 
   const handleFinalPayment = async () => {
-    const title = `${initialService?.title || 'Service'} - ${selectedCountry?.name}`;
-
-    const paymentInfo = paymentMethod === 'mobile_money' 
-      ? { network: mobileNetwork, phone: phoneNumber }
-      : { cardMasked: `**** **** **** ${cardDetails.number.slice(-4)}`, expiry: cardDetails.expiry };
+    const title = `${initialService?.title || 'Vote'} - ${selectedVoteItem?.title || selectedCountry?.name}`;
 
     await dbService.saveAction({
       title,
-      serviceId: initialService?.id || 'vote',
-      subType,
+      serviceId: 'vote',
+      subType: voteVolet,
       country: selectedCountry?.name,
       countryCode: selectedCountry?.code,
       continent: selectedContinent?.name,
       region: selectedRegion?.name,
       prefecture: selectedPrefecture?.name,
       commune: selectedCommune,
-      serviceDetails,
+      serviceDetails: selectedVoteItem,
       paymentMethod,
-      paymentDetails: paymentInfo,
-      amount: parseInt(amount, 10) || 1000
+      amount: selectedVoteItem?.amount || 1000
     });
 
     setStep('success');
   };
+
+  const currentAmount = selectedVoteItem?.amount || 1000;
+  const platformFee = voteVolet !== 'adc' ? Math.round(currentAmount * 0.10) : 0;
+  const netAmount = currentAmount - platformFee;
 
   return (
     <div className="h-full bg-white flex flex-col">
@@ -100,8 +93,8 @@ export default function FlowManager({ initialService, initialData, onComplete, o
               step === 'country' ? 'Sélectionnez un pays' :
               step === 'region' ? 'Région' :
               step === 'prefecture' ? 'Préfecture & Commune' :
-              step === 'details' ? `Option - ${initialService?.title}` :
-              'Règlement'
+              step === 'details' ? `Volets ${initialService?.title}` :
+              'Règlement Sécurisé'
             }
             onBack={() => {
               if (step === 'continent') onCancel();
@@ -118,7 +111,7 @@ export default function FlowManager({ initialService, initialData, onComplete, o
         </>
       )}
 
-      {/* CONTINENT / PAYS / REGION / PREFECTURE */}
+      {/* ETAPES GEOGRAPHIQUES */}
       {step === 'continent' && (
         <div className="p-5 flex-1 overflow-y-auto space-y-2">
           {CONTINENTS.map(c => (
@@ -173,138 +166,59 @@ export default function FlowManager({ initialService, initialData, onComplete, o
           )}
 
           <button disabled={!selectedPrefecture || !selectedCommune} onClick={() => setStep('details')} className="w-full py-3.5 bg-[#02367B] text-white font-bold rounded-2xl text-xs">
-            Continuer
+            Continuer vers le Service Vote
           </button>
         </div>
       )}
 
-      {/* FORMULAIRES SPÉCIFIQUES POUR CHAQUE SERVICE */}
+      {/* DETAILS SERVICE VOTE AVEC LES 3 VOLETS */}
       {step === 'details' && (
         <div className="p-5 flex-1 overflow-y-auto space-y-4">
-          <div className="bg-slate-50 p-3 rounded-2xl border text-xs">
-            <p className="font-bold text-slate-800">Service : {initialService?.title}</p>
-            <p className="text-slate-500">{selectedCountry?.name} / {selectedPrefecture?.name}</p>
+          {/* Menu Onglets Volets */}
+          <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-2xl">
+            <button 
+              onClick={() => setVoteVolet('adc')}
+              className={`py-2 text-[11px] font-bold rounded-xl transition ${voteVolet === 'adc' ? 'bg-[#02367B] text-white shadow' : 'text-slate-600'}`}
+            >
+              1. ADC
+            </button>
+            <button 
+              onClick={() => setVoteVolet('familial')}
+              className={`py-2 text-[11px] font-bold rounded-xl transition ${voteVolet === 'familial' ? 'bg-[#02367B] text-white shadow' : 'text-slate-600'}`}
+            >
+              2. Familial
+            </button>
+            <button 
+              onClick={() => setVoteVolet('sos')}
+              className={`py-2 text-[11px] font-bold rounded-xl transition ${voteVolet === 'sos' ? 'bg-[#02367B] text-white shadow' : 'text-slate-600'}`}
+            >
+              3. SOS
+            </button>
           </div>
 
-          {/* Choix du sous-type */}
-          {initialService?.subTypes && (
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Type de besoin</label>
-              <select 
-                value={subType} 
-                onChange={(e) => setSubType(e.target.value)}
-                className="w-full p-3 border rounded-xl text-xs font-semibold bg-white"
-              >
-                {initialService.subTypes.map(st => (
-                  <option key={st.id} value={st.id}>{st.label}</option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* 1. VOTE */}
-          {initialService?.id === 'vote' && (
-            <div className="space-y-3">
-              {subType === 'vote_inter_pays' ? (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Votre vote pour le pays</label>
-                  <input type="text" readOnly value={`Soutien à l'équipe national : ${selectedCountry?.name}`} className="w-full p-3 bg-slate-100 border rounded-xl text-xs font-bold text-slate-700" />
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Nom du candidat / Numéro du choix</label>
-                  <input type="text" placeholder="Ex: Candidat N° 04 - Koffi" onChange={(e) => setServiceDetails({ ...serviceDetails, candidate: e.target.value })} className="w-full p-3 border rounded-xl text-xs bg-slate-50" />
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nombre de voix à acheter (1 vote = 100 F)</label>
-                <input type="number" min="1" onChange={(e) => { const votes = e.target.value; setServiceDetails({ ...serviceDetails, votes }); setAmount((votes * 100).toString()); }} placeholder="Ex: 10" className="w-full p-3 border rounded-xl text-xs font-bold bg-slate-50" />
-              </div>
-            </div>
-          )}
-
-          {/* 2. PUBLICITÉ */}
-          {initialService?.id === 'publicite' && (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nom de l'événement ou produit</label>
-                <input type="text" placeholder="Ex: Concert Akwaba 2026" onChange={(e) => setServiceDetails({ ...serviceDetails, title: e.target.value })} className="w-full p-3 border rounded-xl text-xs bg-slate-50" />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Affiche / Logo (Fichier)</label>
-                <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:bg-slate-50">
-                  <Upload className="w-6 h-6 text-slate-400 mx-auto mb-1" />
-                  <span className="text-[11px] text-slate-500">Cliquez pour ajouter l'affiche (.jpg, .png)</span>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Durée de la pub (en jours)</label>
-                <input type="number" min="1" placeholder="Ex: 5 jours" onChange={(e) => { const days = e.target.value; setServiceDetails({ ...serviceDetails, days }); calculatePubAmount(days); }} className="w-full p-3 border rounded-xl text-xs font-bold bg-slate-50" />
-              </div>
-            </div>
-          )}
-
-          {/* 3. ACHATS WIFI */}
-          {initialService?.id === 'wifi' && (
-            <div className="space-y-3">
-              {subType === 'wifi_placement' ? (
-                <>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Adresse exacte du site à équiper</label>
-                    <input type="text" placeholder="Ex: Face Université de Lomé" onChange={(e) => setServiceDetails({ ...serviceDetails, address: e.target.value })} className="w-full p-3 border rounded-xl text-xs bg-slate-50" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Frais d'étude de faisabilité</label>
-                    <input type="text" readOnly value="5 000 F CFA" className="w-full p-3 bg-slate-100 border rounded-xl text-xs font-bold" />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Numéro de téléphone / Identifiant Box</label>
-                    <input type="text" placeholder="Ex: 90010203" onChange={(e) => setServiceDetails({ ...serviceDetails, accountId: e.target.value })} className="w-full p-3 border rounded-xl text-xs bg-slate-50" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Forfait Choisi</label>
-                    <select onChange={(e) => setAmount(e.target.value)} className="w-full p-3 border rounded-xl text-xs font-semibold bg-white">
-                      <option value="500">Pass Jour - 500 F</option>
-                      <option value="2000">Pass Semaine - 2 000 F</option>
-                      <option value="10000">Pass Mois - 10 000 F</option>
-                    </select>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* 4. IMPOTS & PROGRAMME */}
-          {(initialService?.id === 'impots' || initialService?.id === 'programme') && (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Identifiant / Référence client</label>
-                <input type="text" placeholder="Ex: NIF ou Matrice 2026" onChange={(e) => setServiceDetails({ ...serviceDetails, ref: e.target.value })} className="w-full p-3 border rounded-xl text-xs bg-slate-50" />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Montant à régler (F CFA)</label>
-                <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full p-3 border rounded-xl text-sm font-bold bg-slate-50" />
-              </div>
-            </div>
-          )}
-
-          <button onClick={() => setStep('payment')} className="w-full py-4 bg-[#FF6B00] text-white font-bold rounded-2xl shadow-lg text-xs flex items-center justify-center gap-2">
-            <span>Passer au Règlement ({amount} F CFA)</span>
-            <CreditCard className="w-4 h-4" />
-          </button>
+          {voteVolet === 'adc' && <ADCSubModule onSelectVote={handleVoteSelection} />}
+          {voteVolet === 'familial' && <FamilialSubModule selectedCountry={selectedCountry} onSelectContribution={handleVoteSelection} />}
+          {voteVolet === 'sos' && <SOSSubModule onSelectSOSContribution={handleVoteSelection} />}
         </div>
       )}
 
-      {/* RÈGLEMENT PAIMENT SPÉCIFIQUE */}
+      {/* RÈGLEMENT FINAL */}
       {step === 'payment' && (
         <div className="p-5 flex-1 overflow-y-auto space-y-4">
-          <div className="text-center py-3 bg-blue-50/50 rounded-2xl border border-blue-100">
-            <p className="text-xs text-slate-500">Total à payer</p>
-            <p className="text-2xl font-black text-[#02367B]">{amount} F CFA</p>
+          <div className="text-center py-3 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-1">
+            <p className="text-xs text-slate-500">Montant total versé</p>
+            <p className="text-2xl font-black text-[#02367B]">{currentAmount.toLocaleString('fr-FR')} F CFA</p>
           </div>
+
+          {/* Message clair et professionnel pour la déduction des 10 % */}
+          {voteVolet !== 'adc' && (
+            <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl flex items-start gap-2.5 text-xs text-[#02367B]">
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed text-[11px]">
+                <strong>Transparence de traitement :</strong> Conformément à nos conditions d'utilisation, des frais administratifs et d'infrastructure de <strong>10% ({platformFee} F CFA)</strong> sont retenus. La contribution nette transmise au projet est de <strong>{netAmount} F CFA</strong>.
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2">
             <button onClick={() => setPaymentMethod('mobile_money')} className={`w-full p-3.5 rounded-2xl border flex items-center justify-between ${paymentMethod === 'mobile_money' ? 'border-[#02367B] bg-blue-50' : ''}`}>
@@ -322,11 +236,10 @@ export default function FlowManager({ initialService, initialData, onComplete, o
             </button>
           </div>
 
-          {/* Formulaire Mobile Money */}
           {paymentMethod === 'mobile_money' && (
-            <div className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Réseau Disponible</label>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Réseau Opérateur</label>
                 <select value={mobileNetwork} onChange={(e) => setMobileNetwork(e.target.value)} className="w-full p-2.5 bg-white border rounded-xl text-xs font-semibold">
                   <option value="">Sélectionner l'opérateur</option>
                   {(MOBILE_NETWORKS[selectedCountry?.code] || ['Mobile Money Local']).map(net => (
@@ -341,9 +254,8 @@ export default function FlowManager({ initialService, initialData, onComplete, o
             </div>
           )}
 
-          {/* Formulaire Carte bancaire */}
           {paymentMethod === 'visa' && (
-            <div className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Numéro de carte</label>
                 <input type="text" placeholder="4000 0000 0000 0000" maxLength="19" value={cardDetails.number} onChange={(e) => setCardDetails({ ...cardDetails, number: e.target.value })} className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold" />
@@ -354,7 +266,7 @@ export default function FlowManager({ initialService, initialData, onComplete, o
                   <input type="text" placeholder="12/28" maxLength="5" value={cardDetails.expiry} onChange={(e) => setCardDetails({ ...cardDetails, expiry: e.target.value })} className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold" />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">CVC / Cryptogramme</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">CVC</label>
                   <input type="password" placeholder="123" maxLength="3" value={cardDetails.cvc} onChange={(e) => setCardDetails({ ...cardDetails, cvc: e.target.value })} className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold" />
                 </div>
               </div>
@@ -363,7 +275,7 @@ export default function FlowManager({ initialService, initialData, onComplete, o
 
           <button onClick={handleFinalPayment} className="w-full py-4 bg-emerald-600 text-white font-bold rounded-2xl shadow-lg text-xs flex items-center justify-center gap-2">
             <Lock className="w-4 h-4" />
-            <span>Valider et Payer ({amount} F)</span>
+            <span>Valider et Payer ({currentAmount.toLocaleString('fr-FR')} F)</span>
           </button>
         </div>
       )}
@@ -372,8 +284,8 @@ export default function FlowManager({ initialService, initialData, onComplete, o
       {step === 'success' && (
         <div className="h-full bg-white flex flex-col items-center justify-center p-6 text-center">
           <CheckCircle2 className="w-16 h-16 text-emerald-600 mb-4" />
-          <h2 className="text-xl font-black text-slate-800 mb-2">Paiement Réussi !</h2>
-          <p className="text-xs text-slate-500 mb-6">Action enregistrée localement dans IndexedDB.</p>
+          <h2 className="text-xl font-black text-slate-800 mb-2">Vote / Contribution Réussi !</h2>
+          <p className="text-xs text-slate-500 mb-6">Action enregistrée dans la base de données IndexedDB.</p>
           <button onClick={onComplete} className="w-full py-3.5 bg-[#02367B] text-white font-bold rounded-2xl text-xs">
             Retour au Tableau de Bord
           </button>
