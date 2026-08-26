@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { HeartHandshake, ShieldAlert, Heart, X, CheckCircle2 } from 'lucide-react';
 import { voteDbService } from '../../services/voteDbService';
 import FeedbackModal from '../common/FeedbackModal';
@@ -11,6 +11,8 @@ const INITIAL_SOS_ITEMS = [
 export default function SOSSubModule({ onSelectSOSContribution }) {
   const [handicapCode, setHandicapCode] = useState('');
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  
+  // État local des éléments
   const [sosItems, setSosItems] = useState(INITIAL_SOS_ITEMS);
 
   // Formulaire de soumission SOS
@@ -20,6 +22,23 @@ export default function SOSSubModule({ onSelectSOSContribution }) {
 
   // Gestion des notifications modales
   const [feedback, setFeedback] = useState({ isOpen: false, type: 'info', title: '', message: '' });
+
+  // 1. Chargement des besoins SOS enregistrés dans IndexedDB au montage
+  useEffect(() => {
+    loadDbSosNeeds();
+  }, []);
+
+  const loadDbSosNeeds = async () => {
+    try {
+      const dbNeeds = await voteDbService.getNeedsByCategory('sos');
+      if (dbNeeds && dbNeeds.length > 0) {
+        // Fusionne les besoins dynamiques enregistrés en IndexedDB avec le mock initial
+        setSosItems([...dbNeeds, ...INITIAL_SOS_ITEMS]);
+      }
+    } catch (error) {
+      console.error('Erreur lors du chargement des besoins SOS:', error);
+    }
+  };
 
   const showFeedback = (type, title, message) => {
     setFeedback({ isOpen: true, type, title, message });
@@ -50,10 +69,12 @@ export default function SOSSubModule({ onSelectSOSContribution }) {
       objective: parseInt(sosObjective, 10),
     };
 
-    // Sauvegarde locale dans IndexedDB
+    // 2. Sauvegarde locale dans Dexie (IndexedDB)
     await voteDbService.addNeed(newSos);
 
-    setSosItems(prev => [newSos, ...prev]);
+    // 3. Rechargement des données fraîches depuis la base de données
+    await loadDbSosNeeds();
+
     setIsFormModalOpen(false);
     setHandicapCode('');
     setSosName('');
@@ -102,12 +123,28 @@ export default function SOSSubModule({ onSelectSOSContribution }) {
 
       {/* Appels aux dons SOS */}
       <div className="space-y-3">
-        <h4 className="text-xs font-bold text-slate-700">Appels aux Dons SOS Actifs</h4>
+        <h4 className="text-xs font-bold text-slate-700">Appels aux Dons SOS Actifs ({sosItems.length})</h4>
+        
         {sosItems.map((item) => (
-          <div key={item.id || item.title} className="p-3.5 border border-slate-200 rounded-2xl bg-white space-y-2 shadow-sm">
-            <h5 className="text-xs font-bold text-slate-800">{item.title}</h5>
+          <div key={item.id || `${item.title}-${item.date || ''}`} className="p-3.5 border border-slate-200 rounded-2xl bg-white space-y-2 shadow-sm">
+            <div className="flex justify-between items-start">
+              <h5 className="text-xs font-bold text-slate-800">{item.title}</h5>
+              {item.status && (
+                <span className="text-[9px] font-semibold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full">
+                  {item.status}
+                </span>
+              )}
+            </div>
+
             <p className="text-[10px] text-slate-500">Bénéficiaire : {item.name}</p>
-            <p className="text-xs font-bold text-[#02367B]">Objectif : {Number(item.objective).toLocaleString('fr-FR')} F CFA</p>
+            
+            {item.description && (
+              <p className="text-[11px] text-slate-600 leading-relaxed">{item.description}</p>
+            )}
+
+            <p className="text-xs font-bold text-[#02367B]">
+              Objectif : {Number(item.objective).toLocaleString('fr-FR')} F CFA
+            </p>
 
             <div className="flex justify-between items-center pt-2 border-t border-slate-100">
               <span className="text-[10px] font-bold text-rose-600 flex items-center gap-1">
@@ -115,7 +152,7 @@ export default function SOSSubModule({ onSelectSOSContribution }) {
               </span>
 
               <button 
-                onClick={() => onSelectSOSContribution({
+                onClick={() => onSelectSOSContribution && onSelectSOSContribution({
                   title: item.title,
                   subTypeLabel: 'Soutien SOS',
                   amount: 2000,
